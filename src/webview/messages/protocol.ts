@@ -9,7 +9,7 @@ export type FromWebview =
   | { type: 'ready' | 'stop' | 'newChat' | 'testModel' | 'apply' | 'reject' | 'diff' }
   | { type: 'setMode'; mode: Mode }
   | { type: 'setContext'; size: number }
-  | { type: 'send' | 'copy' | 'loadChat' | 'deleteChat' | 'setModel'; text: string };
+  | { type: 'debug' | 'send' | 'copy' | 'loadChat' | 'deleteChat' | 'setModel'; text: string };
 
 export interface State {
   type: 'state'; mode: Mode; workspace: string | null; busy: boolean; turns: Turn[];
@@ -32,6 +32,8 @@ export function parseWebviewMessage(raw: unknown): FromWebview | null {
       return CONTEXT_SIZES.includes(size as number) ? { type, size: size as number } : null;
     case 'send': case 'copy': case 'loadChat': case 'deleteChat': case 'setModel':
       return typeof text === 'string' && text.trim() && text.length <= 100_000 ? { type, text } : null;
+    case 'debug': // the description is optional
+      return typeof text === 'string' && text.length <= 100_000 ? { type, text } : null;
     default:
       return null;
   }

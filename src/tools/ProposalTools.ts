@@ -1,10 +1,59 @@
 import * as vscode from 'vscode';
 import { completePlan, groundPath, isProjectRequest, namedFile, planProject, suggestPath, writeFile, Model } from '../agent/workflows/proposeFile';
 import { redact, resolveForWrite } from '../safety/paths';
+import { detectCheck, failingFile, Check } from '../agent/workflows/debug';
+import { runCommand } from './CommandRunner';
 import { snapshot } from './VSCodeTools';
 
 export interface Change { uri: vscode.Uri; path: string; base: string | null; content: string }
-export interface Proposal { label: string; isNew: boolean; files: Change[] }
+export interface DebugRun { root: string; check: Check; attempt: number; description: string }
+export interface Proposal { label: string; isNew: boolean; files: Change[]; debug?: DebugRun }
+
+/** Asks once before DevMate runs anything. The approval covers this debugging run only. */
+export async function startDebug(description: string, maxAttempts: number): Promise<DebugRun | undefined> {
+  if (!vscode.workspace.isTrusted) throw new Error('Trust this workspace before DevMate runs commands.');
+  const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+  const check = detectCheck((await snapshot())?.files ?? []);
+  if (!root || !check) throw new Error('Debug currently needs a folder containing Java or Python files.');
+  if (vscode.workspace.textDocuments.some((d) => d.isDirty)) throw new Error('Save your files first, so the check sees your latest code.');
+  const answer = await vscode.window.showWarningMessage(`Run ${check.label} in this folder?`,
+    { modal: true, detail: `${check.command} ${check.args.join(' ')}\n\nIt reruns after each fix you apply, up to ${maxAttempts} attempts.` }, 'Run');
+  return answer === 'Run' ? { root, check, attempt: 1, description } : undefined;
+}
+
+/** Compiles, then either reports the outcome or proposes a fix. */
+export async function debugStep(model: Model, run: DebugRun, maxAttempts: number, signal: AbortSignal,
+  status: (s: string) => void): Promise<{ message: string; proposal?: Proposal }> {
+  status(`Running ${run.check.label}`);
+  const { code, output } = await runCommand(run.check.command, run.check.args, run.root, signal);
+  const fixing = run.attempt > 1;
+  if (code === 0 && (fixing || !run.description)) {
+    return { message: `${fixing ? 'Fix verified' : 'No compile errors'}: ${run.check.label} succeeded. Runtime behaviour was not tested.` };
+  }
+  if (run.attempt > maxAttempts) return { message: `Not fixed after ${maxAttempts} attempts. Latest output:\n${output.slice(0, 1500)}` };
+
+  const project = await snapshot();
+  const files = project?.files ?? [];
+  const problem = code === 0 ? run.description : `${output.slice(0, 2500)}\n${run.description}`;
+  const active = vscode.window.activeTextEditor;
+  const path = failingFile(problem, files) ?? (active ? vscode.workspace.asRelativePath(active.document.uri, false) : '');
+  if (!files.includes(path)) return { message: `Could not tell which file to fix. Output:\n${problem.slice(0, 1500)}` };
+
+  const uri = vscode.Uri.file(resolveForWrite(run.root, path));
+  const base = await currentText(uri);
+  if (base === null || redact(base) !== base) throw new Error(`DevMate will not rewrite ${path}.`);
+  const extension = path.slice(path.lastIndexOf('.'));
+  const related = files.filter((f) => f !== path && f.endsWith(extension))
+    .map((f) => `// ${f}\n${redact(project!.read(f) ?? '')}`).join('\n').slice(0, 5000);
+  status(`Fixing ${path} (attempt ${run.attempt} of ${maxAttempts})`);
+  const content = await writeFile(model, `Fix this error with the smallest change.\n${problem}\n\nOther files, for reference:\n${related}`,
+    path, base, signal);
+  if (content.trim() === base.trim()) return { message: `The model proposed no change to ${path}. Output:\n${output.slice(0, 1500)}` };
+  return {
+    message: `${code === 0 ? 'Reported problem' : `Compile failed:\n${output.slice(0, 800)}`}\n\nProposed fix for ${path} (attempt ${run.attempt}). It is not verified until you apply it.`,
+    proposal: { label: path, isNew: false, files: [{ uri, path, base, content }], debug: run },
+  };
+}
 
 async function proposeProject(model: Model, request: string, signal: AbortSignal, status: (s: string) => void): Promise<Proposal | undefined> {
   const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ??

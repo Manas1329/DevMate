@@ -67,7 +67,8 @@ input.onkeydown = (e) => {
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit(); }
 };
 const actions = el('div', '', 'actions');
-actions.append(select, send, stop, fresh);
+const debug = button('Debug', () => { vscode.postMessage({ type: 'debug', text: input.value }); });
+actions.append(select, send, debug, stop, fresh);
 chats.setAttribute('aria-label', 'Saved conversations');
 chats.onchange = () => { if (chats.value) vscode.postMessage({ type: 'loadChat', text: chats.value }); };
 models.onchange = () => vscode.postMessage({ type: 'setModel', text: models.value });
@@ -146,6 +147,7 @@ window.addEventListener('message', ({ data }: MessageEvent<ToWebview>) => {
     select.value = data.mode;
     help.textContent = busy ? 'Generating. The first reply can be slow while the model loads.' : MODE_HELP[data.mode];
     send.disabled = busy;
+    debug.disabled = busy;
     stop.disabled = !busy;
     log.replaceChildren(...turns.map(turnView));
     const saved = data.chats.some((c) => c.id === data.chatId);

@@ -9,7 +9,8 @@ Paste this file at the start of a new conversation, with docs/ARCHITECTURE.md an
 - Phase 1: COMPLETE
 - Phase 2 (2a+2b: safe reading, search, retrieval, diagnostics): PASSED (retrieval missed files on small project; fixed in next batch)
 - Phase 3a/3b (Edit mode: one file, diff, Apply/Reject): PASSED after fix 3a.1 (javac compiled, programs ran)
-- 3c part 1 (new multi-file project): user test: plan dropped Main class. Fix delivered, awaiting retest
+- 3c part 1 (new multi-file project): PASSED after fix (library app works)
+- Phase 4 (Debug button: Java/Python compile check, fix, verify, retry): delivered, awaiting your test
 - 3c part 2 (targeted edits, Git checkpoint): not started
 - Tool registry arrives with permissions in Phase 3. Only the first workspace folder is read
 - History is in memory only; storage arrives in 1c

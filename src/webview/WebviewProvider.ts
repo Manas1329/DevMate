@@ -3,7 +3,7 @@ import * as vscode from 'vscode';
 import { ChatSession } from '../agent/ChatSession';
 import { buildContext } from '../context/ContextRetriever';
 import { snapshot } from '../tools/VSCodeTools';
-import { apply, closeDiffs, Proposal, propose, showDiff } from '../tools/ProposalTools';
+import { apply, closeDiffs, debugStep, DebugRun, startDebug, Proposal, propose, showDiff } from '../tools/ProposalTools';
 import { probeModel } from '../llm/probe';
 import { OllamaProvider } from '../llm/providers/OllamaProvider';
 import type { ConversationRepository } from '../storage/ConversationRepository';
@@ -110,6 +110,18 @@ export class WebviewProvider implements vscode.WebviewViewProvider {
         await apply(proposal);
         this.session.turns.push({ role: 'assistant', content: `Applied changes to ${proposal.label}. Not compiled or tested.` });
         this.save();
+        if (proposal.debug) await this.debug({ ...proposal.debug, attempt: proposal.debug.attempt + 1 }, 'Check the fix');
+        break;
+      }
+      case 'debug': {
+        if (this.session.busy) break;
+        if (this.mode !== 'edit') {
+          void vscode.window.showInformationMessage('Switch DevMate to Edit mode to use Debug.');
+          break;
+        }
+        await this.discard();
+        const run = await startDebug(message.text.trim(), this.retries());
+        if (run) await this.debug(run, message.text.trim() || 'Debug this project');
         break;
       }
       case 'send':
@@ -157,6 +169,21 @@ export class WebviewProvider implements vscode.WebviewViewProvider {
     }
     this.sendState();
   }
+
+  private async debug(run: DebugRun, label: string): Promise<void> {
+    await this.session.task(label, async (signal) => {
+      const model = { provider: this.provider(), model: this.model(), numCtx: this.numCtx() };
+      const result = await debugStep(model, run, this.retries(), signal,
+        (text) => { this.log.info(text); this.post({ type: 'status', text }); });
+      signal.throwIfAborted();
+      this.proposal = result.proposal;
+      if (result.proposal) await showDiff(result.proposal);
+      return result.message;
+    }, () => this.sendState());
+    this.save();
+  }
+
+  private retries(): number { return this.config().get('debugRetries', 3); }
 
   private async discard(): Promise<void> {
     this.proposal = undefined;
