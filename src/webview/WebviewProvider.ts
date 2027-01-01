@@ -58,7 +58,7 @@ export class WebviewProvider implements vscode.WebviewViewProvider {
       report: this.report,
       chats: this.history?.list(this.workspaceKey()) ?? [],
       chatId: this.session.id,
-      proposal: this.proposal ? { label: this.proposal.label, isNew: this.proposal.base === null } : null,
+      proposal: this.proposal ? { label: this.proposal.label, isNew: this.proposal.isNew } : null,
     });
   }
 
@@ -130,7 +130,7 @@ export class WebviewProvider implements vscode.WebviewViewProvider {
             if (!proposal) return 'Cancelled. Nothing was changed.';
             this.proposal = proposal;
             await showDiff(proposal);
-            return `Proposed ${proposal.base === null ? 'new file' : 'changes to'} ${proposal.label}. Review the diff, then Apply or Reject.`;
+            return `Proposed ${proposal.isNew ? '' : 'changes to '}${proposal.label}. Review the diff, then Apply or Reject.`;
           }, () => this.sendState());
           this.save();
           break;

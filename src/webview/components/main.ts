@@ -7,7 +7,7 @@ const vscode = acquireVsCodeApi();
 const SECTIONS = ['Chat', 'Projects', 'Master Prompt', 'Memory', 'Settings'];
 const MODE_HELP: Record<Mode, string> = {
   ask: 'Reads your project to answer. Changes nothing.',
-  edit: 'Describe one file to create or change. You approve before it is written.',
+  edit: 'Create or change a file, or create a small project. You approve before writing.',
   agent: 'Agent tasks are not built yet, so this only chats.',
 };
 

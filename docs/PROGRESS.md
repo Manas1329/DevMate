@@ -8,8 +8,9 @@ Paste this file at the start of a new conversation, with docs/ARCHITECTURE.md an
 - Phase 1, batch 1c (history, model picker, model test): PASSED on user machine (8192 context: 41 tok/s, 100% GPU)
 - Phase 1: COMPLETE
 - Phase 2 (2a+2b: safe reading, search, retrieval, diagnostics): PASSED (retrieval missed files on small project; fixed in next batch)
-- Phase 3a/3b (Edit mode: one file, diff, Apply/Reject): user test found wrong paths, lingering diff, stale proposal. Fix 3a.1 delivered, awaiting retest
-- 3c (multi-file, targeted edits, Git checkpoint): not started
+- Phase 3a/3b (Edit mode: one file, diff, Apply/Reject): PASSED after fix 3a.1 (javac compiled, programs ran)
+- 3c part 1 (new multi-file project): user test: plan dropped Main class. Fix delivered, awaiting retest
+- 3c part 2 (targeted edits, Git checkpoint): not started
 - Tool registry arrives with permissions in Phase 3. Only the first workspace folder is read
 - History is in memory only; storage arrives in 1c
 - Batch 1c and phases 2 to 7: not started

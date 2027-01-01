@@ -63,3 +63,46 @@ export async function writeFile(m: Model, request: string, path: string, current
   if (!code?.trim()) throw new Error('The model did not return a complete code block. Try again.');
   return code;
 }
+
+export const isProjectRequest = (request: string): boolean =>
+  /\b(create|build|generate|make|write)\b.*\b(project|application|multi-?file)\b/i.test(request) && !namedFile(request);
+
+export interface PlannedFile { path: string; purpose: string; api: string }
+
+const PLAN_SCHEMA = {
+  type: 'object',
+  properties: { files: { type: 'array', minItems: 2, maxItems: 6, items: {
+    type: 'object',
+    properties: { path: { type: 'string' }, purpose: { type: 'string' }, api: { type: 'string' } },
+    required: ['path', 'purpose', 'api'],
+  } } },
+  required: ['files'],
+};
+
+export async function planProject(m: Model, request: string, signal: AbortSignal): Promise<PlannedFile[]> {
+  const reply = await ask(m, [{ role: 'user', content:
+    'Plan a small project with 2 to 6 files. For each give a relative path, its purpose, and its public classes and method signatures only, without method bodies. ' +
+    'Keep it simple: no database or build tool unless asked. Use the project root unless folders are requested. ' +
+    `For Java use no package. Reply in JSON.\nRequest: ${request}` }], 1000, signal, PLAN_SCHEMA);
+  let files: unknown;
+  try { files = (JSON.parse(reply) as { files?: unknown }).files; } catch { /* handled below */ }
+  const valid = (Array.isArray(files) ? files as PlannedFile[] : [])
+    .filter((f) => typeof f?.path === 'string' && f.path.trim() && typeof f.purpose === 'string' && typeof f.api === 'string');
+  const unique = [...new Map(valid.map((f) => [f.path.toLowerCase(), f])).values()].slice(0, 6);
+  if (unique.length < 2) throw new Error('The model did not produce a usable plan. Describe the project in more detail.');
+  return unique;
+}
+
+/** Classes the request names must exist in a Java plan, whatever the model left out. Main goes last. */
+export function completePlan(plan: PlannedFile[], request: string): PlannedFile[] {
+  if (!plan.some((f) => f.path.endsWith('.java'))) return plan;
+  const result = [...plan];
+  for (const [, name] of request.matchAll(/\b([A-Z][a-z0-9_]\w*)\s+class\b/g)) {
+    if (['Java', 'The', 'Each', 'One', 'Every'].includes(name)) continue;
+    if (!result.some((f) => f.path.split('/').pop() === `${name}.java`)) {
+      result.push({ path: `${name}.java`, purpose: `The ${name} class the request asks for`, api: '' });
+    }
+  }
+  const isMain = (f: PlannedFile) => Number(f.path.split('/').pop() === 'Main.java');
+  return result.sort((a, b) => isMain(a) - isMain(b));
+}
