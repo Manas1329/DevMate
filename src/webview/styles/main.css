@@ -1,0 +1,20 @@
+body { padding: 0 12px 12px; color: var(--vscode-foreground); font: var(--vscode-font-size) var(--vscode-font-family); }
+nav { display: flex; flex-wrap: wrap; gap: 2px; border-bottom: 1px solid var(--vscode-panel-border); margin-bottom: 12px; }
+nav button { background: none; border: 0; border-bottom: 2px solid transparent; padding: 6px; color: var(--vscode-descriptionForeground); cursor: pointer; }
+nav button[aria-current="true"] { color: var(--vscode-foreground); border-bottom-color: var(--vscode-focusBorder); }
+.muted { color: var(--vscode-descriptionForeground); }
+.empty { margin: 32px 0; }
+select, textarea { box-sizing: border-box; font: inherit; padding: 4px; background: var(--vscode-input-background); color: var(--vscode-input-foreground); border: 1px solid var(--vscode-input-border, var(--vscode-panel-border)); }
+textarea { width: 100%; resize: vertical; }
+:focus-visible { outline: 1px solid var(--vscode-focusBorder); }
+button:disabled { opacity: 0.5; cursor: default; }
+.actions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.actions button, article button { background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); border: 0; padding: 4px 10px; cursor: pointer; }
+article { margin-bottom: 14px; }
+article strong { display: block; margin-bottom: 4px; }
+.text { white-space: pre-wrap; overflow-wrap: anywhere; }
+pre { overflow-x: auto; padding: 8px; margin: 4px 0; background: var(--vscode-textCodeBlock-background); font-family: var(--vscode-editor-font-family); }
+article small { display: block; margin-top: 4px; }
+[hidden] { display: none; }
+pre { white-space: pre-wrap; }
+select { max-width: 100%; }

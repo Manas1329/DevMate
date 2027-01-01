@@ -1,0 +1,23 @@
+# DevMate progress record
+Paste this file at the start of a new conversation, with docs/ARCHITECTURE.md and docs/IMPLEMENTATION_PLAN.md.
+
+## Status
+- Phase 0: accepted (work continued)
+- Phase 1, batch 1a (scaffold, sidebar): PASSED on user machine
+- Phase 1, batch 1b (Ollama chat, streaming, Stop): PASSED after fix 1b.1 (original cause not identified)
+- Phase 1, batch 1c (history, model picker, model test): PASSED on user machine (8192 context: 41 tok/s, 100% GPU)
+- Phase 1: COMPLETE
+- Phase 2 (2a+2b: safe reading, search, retrieval, diagnostics): PASSED (retrieval missed files on small project; fixed in next batch)
+- Phase 3a/3b (Edit mode: one file, diff, Apply/Reject): user test found wrong paths, lingering diff, stale proposal. Fix 3a.1 delivered, awaiting retest
+- 3c (multi-file, targeted edits, Git checkpoint): not started
+- Tool registry arrives with permissions in Phase 3. Only the first workspace folder is read
+- History is in memory only; storage arrives in 1c
+- Batch 1c and phases 2 to 7: not started
+
+## User machine
+Windows, Node 22.18.0, npm 10.9.3, Git 2.52, Java 24, VS Code 1.151.1, Ollama 0.40.26, RTX 2050 4 GB
+- qwen2.5-coder:3b: 100% GPU at 4K, 49.7 tok/s plain, 48.2 tok/s with JSON schema (150 tokens)
+- Structured output test returned a correct action
+
+## Checked in Claude's Linux sandbox only
+- Batches 1a and 1b: typecheck, build, unit tests with a fake Ollama server

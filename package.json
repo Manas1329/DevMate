@@ -1,0 +1,82 @@
+{
+  "name": "devmate",
+  "displayName": "DevMate",
+  "description": "Local-first AI coding assistant",
+  "version": "0.2.0",
+  "publisher": "local",
+  "private": true,
+  "license": "UNLICENSED",
+  "engines": {
+    "vscode": "^1.103.0"
+  },
+  "main": "./dist/extension.js",
+  "activationEvents": [],
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "devmate",
+          "title": "DevMate",
+          "icon": "media/icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "devmate": [
+        {
+          "type": "webview",
+          "id": "devmate.sidebar",
+          "name": "DevMate"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "DevMate",
+      "properties": {
+        "devmate.ollama.endpoint": {
+          "type": "string",
+          "default": "http://127.0.0.1:11434",
+          "scope": "machine",
+          "description": "Local Ollama address (loopback only)."
+        },
+        "devmate.model": {
+          "type": "string",
+          "default": "qwen2.5-coder:3b",
+          "scope": "machine",
+          "description": "Installed Ollama model to use."
+        },
+        "devmate.contextWindow": {
+          "type": "integer",
+          "default": 4096,
+          "minimum": 2048,
+          "maximum": 32768,
+          "scope": "machine",
+          "description": "Context window in tokens (num_ctx)."
+        },
+        "devmate.includeProjectContext": {
+          "type": "boolean",
+          "default": true,
+          "description": "Send relevant project excerpts with each question."
+        }
+      }
+    }
+  },
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "Writing files and running commands will stay disabled."
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "npm run typecheck && node esbuild.js",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.8",
+    "@types/vscode": "1.103.0",
+    "esbuild": "0.28.2",
+    "typescript": "5.9.3",
+    "vitest": "5.1.2"
+  }
+}
