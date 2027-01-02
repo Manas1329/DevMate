@@ -15,7 +15,7 @@ export function activate(context: vscode.ExtensionContext): void {
     log.error(String(error));
     void vscode.window.showWarningMessage('DevMate cannot save chat history. See the DevMate output log.');
   }
-  const provider = new WebviewProvider(context.extensionUri, log, history);
+  const provider = new WebviewProvider(context.extensionUri, log, history, context.globalStorageUri);
   context.subscriptions.push(
     log,
     vscode.workspace.registerTextDocumentContentProvider('devmate', previewProvider),

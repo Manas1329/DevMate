@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
-import { completePlan, groundPath, isProjectRequest, namedFile, planProject, suggestPath, writeFile, Model } from '../agent/workflows/proposeFile';
+import { checkRemovals, completePlan, groundPath, isProjectRequest, namedFile, planProject, suggestPath, writeFile, Model } from '../agent/workflows/proposeFile';
 import { redact, resolveForWrite } from '../safety/paths';
-import { detectCheck, failingFile, Check } from '../agent/workflows/debug';
+import { detectCheck, failingFile, rankFiles, Check } from '../agent/workflows/debug';
 import { runCommand } from './CommandRunner';
 import { snapshot } from './VSCodeTools';
 
@@ -28,15 +28,26 @@ export async function debugStep(model: Model, run: DebugRun, maxAttempts: number
   const { code, output } = await runCommand(run.check.command, run.check.args, run.root, signal);
   const fixing = run.attempt > 1;
   if (code === 0 && (fixing || !run.description)) {
-    return { message: `${fixing ? 'Fix verified' : 'No compile errors'}: ${run.check.label} succeeded. Runtime behaviour was not tested.` };
+    // A successful compile says nothing about a behaviour you reported.
+    const message = run.description
+      ? `It compiles after the change (${run.check.label}). DevMate cannot tell whether the problem is fixed, so run the program and check.`
+      : `${fixing ? 'Compile error fixed' : 'No compile errors'}: ${run.check.label} succeeded. Runtime behaviour was not tested.`;
+    return { message };
   }
   if (run.attempt > maxAttempts) return { message: `Not fixed after ${maxAttempts} attempts. Latest output:\n${output.slice(0, 1500)}` };
 
   const project = await snapshot();
   const files = project?.files ?? [];
   const problem = code === 0 ? run.description : `${output.slice(0, 2500)}\n${run.description}`;
-  const active = vscode.window.activeTextEditor;
-  const path = failingFile(problem, files) ?? (active ? vscode.workspace.asRelativePath(active.document.uri, false) : '');
+  let path = failingFile(problem, files);
+  if (!path) {
+    // A behaviour report names no file, so suggest one and let you decide.
+    const sources = files.filter((f) => run.check.args.includes(`./${f}`));
+    const ranked = rankFiles(run.description, sources.map((f) => ({ path: f, text: project!.read(f) ?? '' })));
+    path = await vscode.window.showQuickPick(ranked,
+      { title: 'Which file should DevMate fix? The closest match is first.', ignoreFocusOut: true });
+    if (!path) return { message: 'Cancelled. Nothing was changed.' };
+  }
   if (!files.includes(path)) return { message: `Could not tell which file to fix. Output:\n${problem.slice(0, 1500)}` };
 
   const uri = vscode.Uri.file(resolveForWrite(run.root, path));
@@ -48,6 +59,7 @@ export async function debugStep(model: Model, run: DebugRun, maxAttempts: number
   status(`Fixing ${path} (attempt ${run.attempt} of ${maxAttempts})`);
   const content = await writeFile(model, `Fix this error with the smallest change.\n${problem}\n\nOther files, for reference:\n${related}`,
     path, base, signal);
+  checkRemovals(base, content, run.description);
   if (content.trim() === base.trim()) return { message: `The model proposed no change to ${path}. Output:\n${output.slice(0, 1500)}` };
   return {
     message: `${code === 0 ? 'Reported problem' : `Compile failed:\n${output.slice(0, 800)}`}\n\nProposed fix for ${path} (attempt ${run.attempt}). It is not verified until you apply it.`,
@@ -145,7 +157,8 @@ export async function propose(model: Model, request: string, signal: AbortSignal
     .map((f) => { const text = project!.read(f); return text ? `// ${f}\n${redact(text)}` : ''; })
     .join('\n').slice(0, 6000);
   const prompt = related ? `${request}\n\nOther project files, for reference only. Use their exact names and signatures:\n${related}` : request;
-  const content = await writeFile(model, prompt, label, base, signal);
+  const content = await writeFile(model, prompt, label, base, signal, request);
+  if (base !== null) checkRemovals(base, content, request);
   return { label, isNew: base === null, files: [{ uri, path: label, base, content }] };
 }
 
@@ -187,4 +200,36 @@ export async function apply(p: Proposal): Promise<void> {
     if (!dirty.has(file.uri.toString()) && !(await document.save())) throw new Error(`Saving ${file.path} failed.`);
   }
   await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(p.files[0].uri));
+}
+
+const sameText = (a: string | null, b: string | null) => a?.replace(/\r\n/g, '\n') === b?.replace(/\r\n/g, '\n');
+
+/** Restores the files of one applied change, only if nobody has edited them since. */
+export async function undo(p: Proposal): Promise<boolean> {
+  for (const file of p.files) {
+    if (!sameText(await currentText(file.uri), file.content)) {
+      throw new Error(`${file.path} was edited after DevMate changed it, so Undo will not overwrite it.`);
+    }
+  }
+  const names = p.files.map((f) => `${f.base === null ? 'Delete' : 'Restore'} ${f.path}`).join('\n');
+  const answer = await vscode.window.showWarningMessage('Undo the last DevMate change?', { modal: true, detail: names }, 'Undo');
+  if (answer !== 'Undo') return false;
+  const edit = new vscode.WorkspaceEdit();
+  for (const file of p.files) {
+    if (file.base === null) edit.deleteFile(file.uri);
+    else edit.replace(file.uri, new vscode.Range(0, 0, (await vscode.workspace.openTextDocument(file.uri)).lineCount, 0), file.base);
+  }
+  if (!(await vscode.workspace.applyEdit(edit))) throw new Error('VS Code could not undo the change.');
+  for (const file of p.files) {
+    if (file.base !== null) await (await vscode.workspace.openTextDocument(file.uri)).save();
+  }
+  return true;
+}
+
+/** A copy of the originals on disk, written before anything changes. */
+export async function backup(p: Proposal, storage: vscode.Uri): Promise<void> {
+  const folder = vscode.Uri.joinPath(storage, 'backups');
+  await vscode.workspace.fs.createDirectory(folder);
+  const data = p.files.map((f) => ({ path: f.uri.fsPath, before: f.base }));
+  await vscode.workspace.fs.writeFile(vscode.Uri.joinPath(folder, `${Date.now()}.json`), Buffer.from(JSON.stringify(data, null, 2)));
 }

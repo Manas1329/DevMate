@@ -35,3 +35,5 @@ IDs are UUID text. Times are UTC ISO-8601. `*_json` columns are validated on rea
 
 ## Implemented so far (v1)
 `conversations(id, workspace, title, updated_at)` and `messages(conversation_id, seq, role, content, note)`. Model and context size are VS Code settings. The other tables above are planned and arrive by migration.
+
+v2 adds `specs(id, workspace, name, original, requirements_json, approved, updated_at)`. Requirements are stored as JSON instead of the separate table planned above.

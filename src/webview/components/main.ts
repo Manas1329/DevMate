@@ -35,6 +35,28 @@ const models = el('select');
 const sizes = el('select');
 const test = button('Test model at 4K and 8K', () => vscode.postMessage({ type: 'testModel' }));
 const report = el('pre');
+const master = el('div');
+const specText = el('textarea');
+specText.rows = 8;
+specText.placeholder = 'Paste a specification, or import a file';
+const specs = el('select');
+const specInfo = el('p', '', 'muted');
+const openSpec = button('Open requirements', () => vscode.postMessage({ type: 'specReview', text: specs.value }));
+const approve = button('Approve list', () => vscode.postMessage({ type: 'specApprove', text: specs.value }));
+let specList: { id: string; name: string; total: number; approved: boolean }[] = [];
+const describeSpec = () => {
+  const s = specList.find((x) => x.id === specs.value);
+  openSpec.disabled = approve.disabled = !s;
+  specInfo.textContent = s ? `${s.total} requirements, ${s.approved ? 'approved. Building them comes next (5b).' : 'awaiting your approval.'}` : 'No specifications yet.';
+};
+specs.onchange = describeSpec;
+const specButtons = el('div', '', 'actions');
+specButtons.append(button('Create from text', () => vscode.postMessage({ type: 'specText', text: specText.value })),
+  button('Import file', () => vscode.postMessage({ type: 'specImport' })));
+const reviewButtons = el('div', '', 'actions');
+reviewButtons.append(specs, openSpec, approve);
+master.append(specText, specButtons, reviewButtons, specInfo);
+master.hidden = true;
 const review = el('div', '', 'actions');
 const reviewText = el('span');
 review.append(reviewText, button('View diff', () => vscode.postMessage({ type: 'diff' })),
@@ -68,7 +90,8 @@ input.onkeydown = (e) => {
 };
 const actions = el('div', '', 'actions');
 const debug = button('Debug', () => { vscode.postMessage({ type: 'debug', text: input.value }); });
-actions.append(select, send, debug, stop, fresh);
+const revert = button('Undo', () => vscode.postMessage({ type: 'undo' }));
+actions.append(select, send, debug, revert, stop, fresh);
 chats.setAttribute('aria-label', 'Saved conversations');
 chats.onchange = () => { if (chats.value) vscode.postMessage({ type: 'loadChat', text: chats.value }); };
 models.onchange = () => vscode.postMessage({ type: 'setModel', text: models.value });
@@ -81,7 +104,7 @@ const sizeLabel = el('label', 'Context window ');
 sizeLabel.append(sizes);
 settings.append(el('p').appendChild(modelLabel).parentElement!, el('p').appendChild(sizeLabel).parentElement!, test, report);
 chat.append(header, historyRow, log, review, input, actions, help);
-main.append(chat, settings, other);
+main.append(chat, settings, master, other);
 
 function fill(select: HTMLSelectElement, items: [string, string][], value: string): void {
   select.replaceChildren(...items.map(([key, label]) => {
@@ -106,7 +129,8 @@ function show(section: string): void {
   }));
   chat.hidden = section !== 'Chat';
   settings.hidden = section !== 'Settings';
-  other.hidden = section === 'Chat' || section === 'Settings';
+  master.hidden = section !== 'Master Prompt';
+  other.hidden = ['Chat', 'Settings', 'Master Prompt'].includes(section);
   other.textContent = `${section} is not built yet.`;
 }
 
@@ -148,6 +172,7 @@ window.addEventListener('message', ({ data }: MessageEvent<ToWebview>) => {
     help.textContent = busy ? 'Generating. The first reply can be slow while the model loads.' : MODE_HELP[data.mode];
     send.disabled = busy;
     debug.disabled = busy;
+    revert.disabled = busy || !data.canUndo;
     stop.disabled = !busy;
     log.replaceChildren(...turns.map(turnView));
     const saved = data.chats.some((c) => c.id === data.chatId);
@@ -156,6 +181,10 @@ window.addEventListener('message', ({ data }: MessageEvent<ToWebview>) => {
     const names = data.models.includes(data.model) ? data.models : [data.model, ...data.models];
     fill(models, names.map((m): [string, string] => [m, m]), data.model);
     fill(sizes, CONTEXT_SIZES.map((n): [string, string] => [String(n), String(n)]), String(data.numCtx));
+    const chosen = specs.value;
+    specList = data.specs;
+    fill(specs, specList.map((s): [string, string] => [s.id, s.name]), specList.some((s) => s.id === chosen) ? chosen : specList[0]?.id ?? '');
+    describeSpec();
     review.hidden = !data.proposal || busy;
     reviewText.textContent = data.proposal ? `${data.proposal.isNew ? 'New file' : 'Change'}: ${data.proposal.label}` : '';
     report.textContent = data.report || 'Not tested in this session.';

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { completePlan, extractCode, groundPath, isProjectRequest, namedFile, planProject, writeFile } from '../../src/agent/workflows/proposeFile';
+import { completePlan, extractCode, groundPath, mentioned, isProjectRequest, namedFile, planProject, writeFile } from '../../src/agent/workflows/proposeFile';
 import { LLMProvider } from '../../src/llm/LLMProvider';
 
 const model = (text: string, doneReason = 'stop') => {
@@ -32,6 +32,14 @@ describe('file proposals', () => {
     const file = (path: string) => ({ path, purpose: '', api: '' });
     const plan = completePlan([file('Book.java'), file('Library.java')], 'with a Book class, a Library class and a Main class');
     expect(plan.map((f) => f.path)).toEqual(['Book.java', 'Library.java', 'Main.java']);
+  });
+  it('changes the named method, not the constructor matching the file name', async () => {
+    expect(mentioned('Change countBooks in Library.java', ['Library', 'countBooks'])).toBe('countBooks');
+    const current = `public class Library {\n    public Library() {}\n    int countBooks() {\n        return 1;\n    }\n}\n${'// pad\n'.repeat(600)}`;
+    const reply = '```java\nint countBooks() {\n    return 2;\n}\n```';
+    const result = await writeFile(model(reply), 'r', 'Library.java', current, signal, 'Change the countBooks method in Library.java');
+    expect(result).toContain('return 2;');
+    expect(result).toContain('public Library() {}');
   });
   it('extracts the whole block', () => {
     expect(extractCode('```md\na\n```sh\nb\n```\nc\n```')).toBe('a\n```sh\nb\n```\nc\n');

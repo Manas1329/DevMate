@@ -1,7 +1,11 @@
 import type { DatabaseSync } from 'node:sqlite';
 import type { Turn } from '../agent/ChatSession';
 
-const SCHEMA_VERSION = 1;
+import type { Requirement } from '../agent/workflows/requirements';
+
+const SCHEMA_VERSION = 2;
+export interface Spec { id: string; name: string; original: string; requirements: Requirement[]; approved: boolean }
+export interface SpecSummary { id: string; name: string; total: number; approved: boolean }
 export interface ConversationSummary { id: string; title: string }
 
 export class ConversationRepository {
@@ -23,7 +27,13 @@ export class ConversationRepository {
         CREATE TABLE messages (conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
           seq INTEGER NOT NULL, role TEXT NOT NULL CHECK (role IN ('user','assistant')), content TEXT NOT NULL, note TEXT,
           PRIMARY KEY (conversation_id, seq));
-        PRAGMA user_version = ${SCHEMA_VERSION};`));
+        PRAGMA user_version = 1;`));
+    }
+    if (user_version < 2) {
+      this.transaction(() => this.db.exec(`
+        CREATE TABLE specs (id TEXT PRIMARY KEY, workspace TEXT NOT NULL, name TEXT NOT NULL, original TEXT NOT NULL,
+          requirements_json TEXT NOT NULL, approved INTEGER NOT NULL, updated_at TEXT NOT NULL);
+        PRAGMA user_version = 2;`));
     }
   }
 
@@ -50,6 +60,25 @@ export class ConversationRepository {
   }
 
   delete(id: string): void { this.db.prepare('DELETE FROM conversations WHERE id = ?').run(id); }
+
+  /** The original text is written once and never updated. */
+  saveSpec(workspace: string, s: Spec): void {
+    this.db.prepare(`INSERT INTO specs VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET
+      requirements_json = excluded.requirements_json, approved = excluded.approved, updated_at = excluded.updated_at`)
+      .run(s.id, workspace, s.name, s.original, JSON.stringify(s.requirements), Number(s.approved), new Date().toISOString());
+  }
+
+  getSpec(id: string): Spec | undefined {
+    const r = this.db.prepare('SELECT * FROM specs WHERE id = ?').get(id);
+    return r && { id, name: String(r.name), original: String(r.original),
+      requirements: JSON.parse(String(r.requirements_json)) as Requirement[], approved: r.approved === 1 };
+  }
+
+  listSpecs(workspace: string): SpecSummary[] {
+    return this.db.prepare('SELECT id FROM specs WHERE workspace = ? ORDER BY updated_at DESC').all(workspace)
+      .map((row) => this.getSpec(String(row.id))!)
+      .map((s) => ({ id: s.id, name: s.name, total: s.requirements.length, approved: s.approved }));
+  }
 
   close(): void { this.db.close(); }
 

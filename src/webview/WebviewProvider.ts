@@ -3,7 +3,8 @@ import * as vscode from 'vscode';
 import { ChatSession } from '../agent/ChatSession';
 import { buildContext } from '../context/ContextRetriever';
 import { snapshot } from '../tools/VSCodeTools';
-import { apply, closeDiffs, debugStep, DebugRun, startDebug, Proposal, propose, showDiff } from '../tools/ProposalTools';
+import { apply, backup, closeDiffs, undo, debugStep, DebugRun, startDebug, Proposal, propose, showDiff } from '../tools/ProposalTools';
+import { approveSpec, createSpec, openReview, pickSpecFile } from '../tools/SpecTools';
 import { probeModel } from '../llm/probe';
 import { OllamaProvider } from '../llm/providers/OllamaProvider';
 import type { ConversationRepository } from '../storage/ConversationRepository';
@@ -18,11 +19,13 @@ export class WebviewProvider implements vscode.WebviewViewProvider {
   private report = '';
   private testing = false;
   private proposal?: Proposal;
+  private lastApplied?: Proposal;
 
   constructor(
     private readonly extensionUri: vscode.Uri,
     private readonly log: vscode.LogOutputChannel,
     private readonly history?: ConversationRepository,
+    private readonly storage?: vscode.Uri,
   ) {}
 
   resolveWebviewView(view: vscode.WebviewView): void {
@@ -58,6 +61,8 @@ export class WebviewProvider implements vscode.WebviewViewProvider {
       report: this.report,
       chats: this.history?.list(this.workspaceKey()) ?? [],
       chatId: this.session.id,
+      specs: this.history?.listSpecs(this.workspaceKey()) ?? [],
+      canUndo: this.lastApplied !== undefined,
       proposal: this.proposal ? { label: this.proposal.label, isNew: this.proposal.isNew } : null,
     });
   }
@@ -107,10 +112,37 @@ export class WebviewProvider implements vscode.WebviewViewProvider {
         if (!proposal || this.mode === 'ask') break;
         this.proposal = undefined; // one click, one write
         await closeDiffs();
+        if (this.storage) await backup(proposal, this.storage);
         await apply(proposal);
-        this.session.turns.push({ role: 'assistant', content: `Applied changes to ${proposal.label}. Not compiled or tested.` });
+        this.lastApplied = proposal;
+        this.session.turns.push({ role: 'assistant', content: `Applied changes to ${proposal.label}. ${proposal.debug ? 'Checking it now.' : 'Not compiled or tested.'}` });
         this.save();
         if (proposal.debug) await this.debug({ ...proposal.debug, attempt: proposal.debug.attempt + 1 }, 'Check the fix');
+        break;
+      }
+      case 'specImport':
+      case 'specText': {
+        if (!this.history || !this.storage) throw new Error('Specifications need the history database.');
+        const source = message.type === 'specText' ? { name: message.text.trim().split('\n')[0].replace(/^#+\s*/, '').slice(0, 50), text: message.text }
+          : await pickSpecFile();
+        if (!source) break;
+        const model = { provider: this.provider(), model: this.model(), numCtx: this.numCtx() };
+        const spec = await createSpec(this.history, this.storage, this.workspaceKey(), source.name, source.text, model);
+        if (spec) await openReview(this.storage, spec.id);
+        break;
+      }
+      case 'specReview':
+        if (this.storage && this.history?.getSpec(message.text)) await openReview(this.storage, message.text);
+        break;
+      case 'specApprove':
+        if (this.storage && this.history) await approveSpec(this.history, this.storage, this.workspaceKey(), message.text);
+        break;
+      case 'undo': {
+        const last = this.lastApplied;
+        if (!last || this.session.busy || !(await undo(last))) break;
+        this.lastApplied = undefined;
+        this.session.turns.push({ role: 'assistant', content: `Undid the change to ${last.label}.` });
+        this.save();
         break;
       }
       case 'debug': {
